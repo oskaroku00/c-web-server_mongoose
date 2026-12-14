@@ -1,0 +1,203 @@
+#include "include/arch.h"
+#include "include/mongoose.h"
+#include "include/user.h"
+#include <stddef.h>
+#include <stdint.h>
+#include <stdio.h>
+#include <string.h>
+#include <time.h>
+
+#define USER_COUNT 64
+user_t users[USER_COUNT];
+uint32_t user_index = 0;
+char *invalid_string = "";
+
+static struct mg_str s_cert;
+static struct mg_str s_key;
+
+#define RESPONSE_LENGTH 2048
+
+#define SERVE_FILE_STATIC(path) ((const char *const)("./web_root/" path))
+#include <stdio.h>
+
+#define SERVE_FILE_FMT "./web_root/%s"
+
+// char buf[256];
+// snprintf(buf, sizeof(buf), SERVE_FILE_FMT, filename);
+
+void user_id_handler(struct mg_connection *c, struct mg_http_message *hm, uint32_t id) {
+    if (id >= user_index) {
+        mg_http_reply(c, 404, "", "User not found.\n"); // not found
+        return;
+    }
+
+    if (mg_strcmp(hm->method, mg_str("GET")) == 0) {
+        char response[RESPONSE_LENGTH] = {0};
+        const user_t *user = &users[id];
+        snprintf(response, RESPONSE_LENGTH, "user { id: %d, name: %s, reg_date: %ld }\n", user->id, user->name,
+                 (long)user->reg_date);
+
+        mg_http_reply(c, 200, "", "%s", response);
+    } else {
+        mg_http_reply(c, 405, "", "Method not allowed.\n"); // method not allowed
+    }
+}
+
+void user_handler(struct mg_connection *c, struct mg_http_message *hm) {
+    if (mg_strcmp(hm->method, mg_str("POST")) == 0) {
+        char *name = mg_json_get_str(hm->body, "$.name");
+        if (name == NULL) {
+            mg_http_reply(c, 400, "", "Name is null.\n"); // bad request
+            return;
+        }
+
+        if (user_index >= USER_COUNT) {
+            mg_http_reply(c, 403, "", "Maximum user count reached.\n"); // forbidden
+            return;
+        }
+        size_t name_tam = strlen(name);
+        // user input validation of string
+        if (strcspn(name, invalid_string) < name_tam) {
+            MG_INFO(("Rejected name\n"));
+            MG_INFO(("%s\n", name));
+            mg_http_reply(c, 403, "", "Forbidden name formatting"); // forbidden
+            return;
+        }
+
+        time_t reg_date = time(NULL);
+
+        users[user_index].id = user_index;
+        users[user_index].name = name;
+        users[user_index].reg_date = reg_date;
+        user_index++;
+
+        mg_http_reply(c, 200, "", "User creaited.\n");
+
+    } else if (mg_strcmp(hm->method, mg_str("GET")) == 0) {
+        char response[RESPONSE_LENGTH] = {0};
+        int offset = 0;
+        for (size_t i = 0; i < user_index && offset < RESPONSE_LENGTH; i++) {
+            offset +=
+                snprintf(response + offset, RESPONSE_LENGTH - offset, "user { id: %d, name: %s, reg_date: %ld }\n",
+                         users[i].id, users[i].name, (long)users[i].reg_date);
+        }
+
+        mg_http_reply(c, 200, "", "%s", response);
+    } else {
+        mg_http_reply(c, 405, "", "Method not allowed.\n"); // method not allowed
+    }
+}
+
+// HTTP server event handler function
+// static void ev_handler(struct mg_connection *c, int ev, void *ev_data) {
+//     if (ev == MG_EV_ACCEPT && c->fn_data != NULL) {
+//         struct mg_tls_opts opts = {.cert = s_cert, .key = s_key};
+//         mg_tls_init(c, &opts);
+//     }
+//     else if (ev == MG_EV_HTTP_MSG) {
+//         struct mg_http_message *hm = (struct mg_http_message *)ev_data;
+//         if (mg_match(hm->uri, mg_str("/api/hello"), NULL)) {
+//             mg_http_reply(c, 200, "Content-Type: application/json\r\n", "{\"tls\":true}\n");
+//         } else {
+//             mg_http_reply(c, 200, "Content-Type: text/plain\r\n", "Hello over HTTPS!\n");
+//         }
+//     }
+// }
+void ev_handler(struct mg_connection *c, int ev, void *ev_data) {
+    if (ev == MG_EV_ACCEPT) {
+        // if (ev == MG_EV_ACCEPT) {
+        struct mg_tls_opts opts = {
+            .cert = s_cert,
+            .key = s_key,
+        };
+        MG_INFO(("init TLS\n\n"));
+        mg_tls_init(c, &opts);
+        MG_INFO(("end TLS\n\n"));
+    } else if (ev == MG_EV_HTTP_MSG) {
+        MG_INFO(("Connection established \n\n"));
+        struct mg_http_message *hm = (struct mg_http_message *)ev_data;
+
+        struct mg_http_serve_opts opts = (struct mg_http_serve_opts){.root_dir = "./web_root/", .page404 = SERVE_FILE_STATIC("404.html")};
+
+        struct mg_str params[1];
+
+        if (mg_match(hm->uri, mg_str("/api/user"), NULL)) {
+            user_handler(c, hm);
+        } else if (mg_match(hm->uri, mg_str("/api/hello"), NULL)) {
+            mg_http_reply(c, 200, "Content-Type: application/json\r\n", "{\"tls\":true}\n");
+        } else if (mg_match(hm->uri, mg_str("/api/user/*"), params)) {
+            uint32_t id;
+            mg_str_to_num(params[0], 10, (void *)&id, sizeof(id));
+            user_id_handler(c, hm, id);
+        } else if (mg_match(hm->uri, mg_str("/api/server"), NULL)) {
+            MG_INFO(("Server Route \n\n"));
+            char server[64];
+            snprintf(server, 64, "%s %s %s %s", get_os(), get_architecture(), get_libc(), get_compiler());
+            mg_http_reply(c, 200, "", server);
+        } else if (mg_match(hm->uri, mg_str("/TODO"), NULL)) {
+            MG_INFO(("Serving URI: \n\n%s\n\n", (*hm).uri));
+            MG_INFO(("Serving FILE: \n\n%s\n\n", SERVE_FILE_STATIC("TODO.html")));
+            mg_http_serve_file(c, hm, SERVE_FILE_STATIC("TODO.html"), &opts);
+
+        } else {
+            MG_INFO(("Serving URI \n\n%s\n\n", (*hm).uri));
+            MG_INFO(("404 \n\n%s\n\n", (opts).page404));
+            MG_INFO(("DIR: \n\n%s\n\n", (opts).root_dir));
+            mg_http_serve_dir(c, hm, &opts);
+        }
+    }
+}
+
+int main(void) {
+    MG_INFO(("starting...\n"));
+    MG_INFO(("os: %s\n", get_os()));
+    MG_INFO(("arch: %s\n", get_architecture()));
+    MG_INFO(("libc: %s\n", get_libc()));
+    MG_INFO(("compiler: %s\n", get_compiler()));
+    mg_log_set(MG_LL_DEBUG); // Set log level to info
+
+    fflush(stdout);
+
+    struct mg_mgr mgr; // Declare event manager
+    mg_mgr_init(&mgr); // Initialise event manager
+
+    // char bind_addr[256];
+    char bind_addr_https[256];
+
+    // const char *addr = "http://0.0.0.0";
+    const char *addr_https = "https://localhost";
+    // const char *port = getenv("PORT");
+    // if (port == NULL) {
+    //     snprintf(bind_addr, 256, "%s:%s", addr, "8080");
+    // } else {
+    //     snprintf(bind_addr, 256, "%s:%s", addr, port);
+    // }
+    // snprintf(bind_addr, 256, "%s:%s", addr, "8000");
+    snprintf(bind_addr_https, 256, "%s:%s", addr_https, "8080");
+
+    // Load PEM certificate and private key contents once at startup
+    s_cert = mg_file_read(&mg_fs_posix, "cert.pem");
+    s_key = mg_file_read(&mg_fs_posix, "key.pem");
+
+    // Print certificate to stdout
+    fwrite(s_cert.buf, s_cert.len, 1, stdout);
+    MG_INFO(("\n"));
+    fwrite(s_key.buf, s_key.len, 1, stdout);
+    MG_INFO(("\n"));
+
+    struct mg_connection *conn_https = mg_http_listen(&mgr, bind_addr_https, ev_handler, NULL); // Setup listener https
+
+    if (conn_https == NULL) {
+        perror("mg_http_listen");
+        return 1;
+    }
+
+    MG_INFO(("started mongoose server at %s\n", bind_addr_https));
+    fflush(stdout);
+
+    for (;;) { // Run an infinite event loop
+        mg_mgr_poll(&mgr, 1000);
+    }
+
+    return 0;
+}

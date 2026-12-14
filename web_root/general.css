@@ -1,0 +1,23 @@
+/* Basic Latin subset */
+@font-face {
+  font-family: "SourceFont";
+  src: url("/fonts/source-latin.woff2") format("woff2");
+  font-weight: 400;
+  font-style: normal;
+  font-display: swap;
+  unicode-range: U+0020-007E, U+00A0-00FF;
+}
+
+/* Latin Extended-A subset (only downloaded if page contains these characters) */
+@font-face {
+  font-family: "SourceFont";
+  src: url("/fonts/source-latin-ext.woff2") format("woff2");
+  font-weight: 400;
+  font-style: normal;
+  font-display: swap;
+  unicode-range: U+0100-017F;
+}
+
+body {
+  font-family: "SourceFont", system-ui, sans-serif;
+}

@@ -1,0 +1,20 @@
+viclib.h:
+[ ] ViewFind twoway memmem
+[ ] Better float parsing
+[ ] Check Introsort, might be wrong somewhere. I could be wrong, I used it long ago last time
+
+vl_build.h:
+[x] Optimize VL_Needs_C_Rebuild
+[ ] Install_SDL3_image
+[ ] Install_SDL3_shadercross
+[ ] Install_FFmpeg
+
+vl_serialize.h:
+[ ] Test reading from file, make example do more stuff
+[ ] XML deserialization
+[ ] TOML deserialization
+C99 initializer deserialization doesn't make much sense - the compiler does this already
+
+general:
+[x] Example builds for static/dynamic library
+[ ] Documentation
